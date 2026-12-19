@@ -1,92 +1,84 @@
 #pragma once
 
+#include "core/span.h"
 #include "engine/resource.h"
 #include "engine/resource_manager.h"
 
+namespace physx {
+class PxConvexMesh;
+class PxMaterial;
+class PxTriangleMesh;
+} // namespace physx
 
-namespace physx
-{
-	class PxConvexMesh;
-	class PxMaterial;
-	class PxTriangleMesh;
-}
-
-namespace Lumix
-{
-
+namespace Lumix {
 
 struct PhysicsSystem;
 
-struct PhysicsMaterialManager : ResourceManager {
+struct PhysicsMaterialManager final : ResourceManager {
 	PhysicsMaterialManager(PhysicsSystem& system, IAllocator& allocator);
-	~PhysicsMaterialManager();
+	~PhysicsMaterialManager() override;
 
 	Resource* createResource(const Path& path) override;
 	void destroyResource(Resource& resource) override;
 
-	IAllocator& allocator;
+	// order matches ctor/init-list order
 	PhysicsSystem& system;
+	IAllocator& allocator;
 };
 
-struct PhysicsMaterial : Resource {
+struct PhysicsMaterial final : Resource {
 	struct Header {
-		static const u32 MAGIC = '_PMA';
+		static constexpr u32 MAGIC = 0x5f504d41; // '_PMA'
 		u32 magic = MAGIC;
 		u32 version = 0;
 	};
+	static_assert(sizeof(Header) == 8, "PhysicsMaterial::Header layout changed");
 
-	PhysicsMaterial(const Path& path, ResourceManager& resource_manager, struct PhysicsSystem& system, IAllocator& allocator);
-	~PhysicsMaterial();
+	PhysicsMaterial(const Path& path, ResourceManager& resource_manager, PhysicsSystem& system, IAllocator& allocator);
+	~PhysicsMaterial() override;
 
 	ResourceType getType() const override { return TYPE; }
+	static const ResourceType TYPE;
+
+	physx::PxMaterial* material = nullptr;
+
+private:
 	void unload() override;
 	bool load(Span<const u8> mem) override;
-	//void serialize(OutputMemoryStream& blob);
 
 	PhysicsSystem& system;
-	physx::PxMaterial* material;
-
-	static ResourceType TYPE;
 };
 
-struct PhysicsGeometry final : Resource
-{
-	public:
-		static const u32 HEADER_MAGIC = 0x5f4c5046; // '_LPF'
-		static const ResourceType TYPE;
-		struct Header
-		{
-			u32 m_magic;
-			u32 m_version;
-			u32 m_convex;
-		};
+struct PhysicsGeometry final : Resource {
+	enum class Version : u32 {
+		FIRST = 0,
+		COOKED,
+		COUNT // sentinel, not a real version
+	};
 
-		enum class Versions : u32
-		{
-			FIRST,
-			COOKED,
+	struct Header {
+		static constexpr u32 MAGIC = 0x5f4c5046; // '_LPF'
+		u32 magic = MAGIC;
+		u32 version = static_cast<u32>(Version::FIRST);
+		u32 convex = 0; // 1 = convex mesh, 0 = triangle mesh; u32 kept for file layout
+	};
+	static_assert(sizeof(Header) == 12, "PhysicsGeometry::Header layout changed");
 
-			LAST
-		};
+	PhysicsGeometry(const Path& path, ResourceManager& resource_manager, PhysicsSystem& system, IAllocator& allocator);
+	~PhysicsGeometry() override;
 
-	public:
-		PhysicsGeometry(const Path& path, ResourceManager& resource_manager, PhysicsSystem& system, IAllocator& allocator);
-		~PhysicsGeometry();
+	ResourceType getType() const override { return TYPE; }
+	static const ResourceType TYPE;
 
-		ResourceType getType() const override { return TYPE; }
+	// exactly one of these is non-null, depending on Header::convex
+	physx::PxTriangleMesh* tri_mesh = nullptr;
+	physx::PxConvexMesh* convex_mesh = nullptr;
 
+private:
+	void unload() override;
+	bool load(Span<const u8> mem) override;
 
-	public:
-		physx::PxTriangleMesh* tri_mesh;
-		physx::PxConvexMesh* convex_mesh;
-
-	private:
-		PhysicsSystem& system;
-
-		void unload() override;
-		bool load(Span<const u8> mem) override;
-
+	PhysicsSystem& system;
 };
-
 
 } // namespace Lumix
